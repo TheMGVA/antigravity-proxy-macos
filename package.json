@@ -1,0 +1,14 @@
+{
+  "name": "antigravity-proxy-macos",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-TUN smart proxy control panel and Usage Monitor compatible launcher manager for Google Antigravity on macOS",
+  "scripts": {
+    "build:ui": "node scripts/build-panel.mjs"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "esbuild": "^0.28.2"
+  }
+}

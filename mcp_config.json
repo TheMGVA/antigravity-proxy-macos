@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "panel": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/bin/mcp-server.mjs"
+      ],
+      "env": {
+        "ANTIGRAVITY_PROXY_PLUGIN_DATA": "${PLUGIN_DATA}"
+      }
+    }
+  }
+}
