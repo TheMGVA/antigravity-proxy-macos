@@ -1,8 +1,8 @@
 {
   "name": "antigravity-proxy",
   "displayName": "Antigravity Proxy",
-  "version": "1.0.0",
-  "description": "macOS 免 TUN 智能代理面板：支持系统代理与 TUN 双关直连 Clash/Surge/Mihomo 本地端口，内置出口 IP 与 Gemini/CloudCode 三层连通检测，并与 Usage Monitor 受管启动器协同守护。",
+  "version": "1.1.0",
+  "description": "macOS 免 TUN + 免系统代理智能分流面板：支持双关直连 Clash/Surge/Mihomo 本地端口、内置出口 IP 与 Gemini 三层连通诊断及一键在线更新，并与 Usage Monitor 受管启动器协同守护。",
   "logo": "assets/logo.svg",
   "author": {
     "name": "MGVA",

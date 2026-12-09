@@ -10,6 +10,12 @@ import {
   saveConfig,
   triggerHostRelaunchWithProxy,
 } from './proxy-core.mjs';
+import {
+  checkPluginUpdate,
+  getInstalledPluginVersion,
+  getUpdateSnapshot,
+  performPluginUpdate,
+} from './updater.mjs';
 
 const BIN_DIR = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = dirname(BIN_DIR);
@@ -134,6 +140,34 @@ const TOOLS_LIST = [
       ui: { visibility: ['app'] },
     },
   },
+  {
+    name: 'app_check_update',
+    title: 'Check Plugin Update',
+    description: 'Check GitHub releases for a newer version of Antigravity Proxy for macOS.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        force: { type: 'boolean' },
+      },
+      additionalProperties: true,
+    },
+    _meta: {
+      ui: { visibility: ['app'] },
+    },
+  },
+  {
+    name: 'app_perform_update',
+    title: 'Perform Plugin Update',
+    description: 'Download, verify, and install the latest version of Antigravity Proxy for macOS.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+    _meta: {
+      ui: { visibility: ['app'] },
+    },
+  },
 ];
 
 function summarizeSnapshot(snap) {
@@ -153,6 +187,7 @@ async function handleToolCall(name, args = {}) {
     case 'open_proxy_panel':
     case 'app_get_status': {
       const snap = await buildFullPanelSnapshot({ autoGuard: true });
+      snap.updateStatus = getUpdateSnapshot();
       return {
         content: [{ type: 'text', text: summarizeSnapshot(snap) }],
         structuredContent: snap,
@@ -161,6 +196,7 @@ async function handleToolCall(name, args = {}) {
     case 'app_save_config': {
       saveConfig(args || {});
       const snap = await buildFullPanelSnapshot({ autoGuard: true });
+      snap.updateStatus = getUpdateSnapshot();
       return {
         content: [{ type: 'text', text: `Saved proxy config. ${summarizeSnapshot(snap)}` }],
         structuredContent: snap,
@@ -187,6 +223,7 @@ async function handleToolCall(name, args = {}) {
         createDesktopIfMissing: true,
       });
       const snap = await buildFullPanelSnapshot({ autoGuard: false });
+      snap.updateStatus = getUpdateSnapshot();
       return {
         content: [{ type: 'text', text: `Repaired managed launcher. ${summarizeSnapshot(snap)}` }],
         structuredContent: snap,
@@ -202,9 +239,34 @@ async function handleToolCall(name, args = {}) {
     case 'app_clear_logs': {
       clearLogs();
       const snap = await buildFullPanelSnapshot({ autoGuard: false });
+      snap.updateStatus = getUpdateSnapshot();
       return {
         content: [{ type: 'text', text: 'Cleared logs.' }],
         structuredContent: snap,
+      };
+    }
+    case 'app_check_update': {
+      const upd = await checkPluginUpdate({ force: Boolean(args?.force) });
+      return {
+        content: [
+          {
+            type: 'text',
+            text: upd.hasUpdate
+              ? `Update available: v${upd.currentVersion} -> v${upd.latestVersion}`
+              : `Up to date: v${upd.currentVersion}`,
+          },
+        ],
+        structuredContent: upd,
+      };
+    }
+    case 'app_perform_update': {
+      const res = await performPluginUpdate();
+      return {
+        content: [{ type: 'text', text: res.ok ? res.message : `Update failed: ${res.error}` }],
+        structuredContent: {
+          ...res,
+          updateStatus: getUpdateSnapshot(),
+        },
       };
     }
     default:
@@ -234,7 +296,7 @@ async function handleRpcMessage(msg) {
           },
           serverInfo: {
             name: 'antigravity-proxy-panel',
-            version: '1.0.0',
+            version: getInstalledPluginVersion(),
           },
         },
       };

@@ -106,13 +106,52 @@ const html = `<!doctype html>
       align-items: flex-start;
       gap: 10px;
     }
+    .eyebrow-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-bottom: 2px;
+    }
     .eyebrow {
       font-size: 11px;
       font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.04em;
       color: var(--accent);
-      margin-bottom: 2px;
+    }
+    .ver-pill {
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      color: var(--fg-sub);
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    }
+    .update-banner {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 9px;
+      background: rgba(37, 99, 235, 0.11);
+      border: 1px solid rgba(37, 99, 235, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .update-meta {
+      flex: 1 1 240px;
+    }
+    .update-title {
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .update-notes {
+      font-size: 11.5px;
+      color: var(--fg-sub);
+      margin-top: 2px;
     }
     .hero-title {
       font-size: 16px;

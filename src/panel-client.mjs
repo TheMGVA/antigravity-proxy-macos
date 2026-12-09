@@ -5,7 +5,7 @@ import {
   applyHostStyleVariables,
 } from '@modelcontextprotocol/ext-apps';
 
-const app = new App({ name: 'Antigravity Proxy', version: '1.0.0' }, {});
+const app = new App({ name: 'Antigravity Proxy', version: '1.1.0' }, {});
 
 const state = {
   snapshot: null,
@@ -13,6 +13,9 @@ const state = {
   diagLoading: false,
   saving: false,
   relaunching: false,
+  updateStatus: null,
+  updateChecking: false,
+  updateInstalling: false,
   toast: '',
   toastType: 'info',
   draft: null,
@@ -79,6 +82,7 @@ async function refreshStatus({ silent = false } = {}) {
     const snap = await callBackend('app_get_status', {});
     if (snap) {
       state.snapshot = snap;
+      if (snap.updateStatus) state.updateStatus = snap.updateStatus;
       if (!state.draft) syncDraftFromConfig(snap.config);
       render();
     }
@@ -174,6 +178,72 @@ async function clearLauncherLogs() {
   }
 }
 
+async function openExternalUrl(url) {
+  if (!url) return;
+  try {
+    if (typeof app.openLink === 'function') {
+      await app.openLink({ url });
+      return;
+    }
+  } catch {
+    // Fallback below
+  }
+  try {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  } catch {
+    showToast(`请访问: ${url}`, 'info');
+  }
+}
+
+async function checkUpdate({ force = true, silent = false } = {}) {
+  if (state.updateChecking || state.updateInstalling) return;
+  state.updateChecking = true;
+  render();
+  try {
+    const upd = await callBackend('app_check_update', { force });
+    if (upd) {
+      state.updateStatus = upd;
+      if (!silent) {
+        if (upd.error) {
+          showToast(`检查更新失败: ${upd.error}`, 'danger');
+        } else if (upd.hasUpdate) {
+          showToast(`发现新版本 v${upd.latestVersion}（当前 v${upd.currentVersion}）`, 'success');
+        } else {
+          showToast(`当前已是最新版本 (v${upd.currentVersion})`, 'success');
+        }
+      }
+    }
+  } catch (err) {
+    if (!silent) showToast(`检查更新失败: ${err.message}`, 'danger');
+  } finally {
+    state.updateChecking = false;
+    render();
+  }
+}
+
+async function performUpdate() {
+  if (state.updateInstalling) return;
+  state.updateInstalling = true;
+  render();
+  try {
+    const res = await callBackend('app_perform_update', {});
+    if (res?.updateStatus) {
+      state.updateStatus = res.updateStatus;
+    }
+    if (res?.ok) {
+      showToast(res.message || `已升级至 v${res.currentVersion}`, 'success');
+      await refreshStatus({ silent: true });
+    } else {
+      showToast(`更新失败: ${res?.error || '未知错误'}`, 'danger');
+    }
+  } catch (err) {
+    showToast(`更新失败: ${err.message}`, 'danger');
+  } finally {
+    state.updateInstalling = false;
+    render();
+  }
+}
+
 function renderLayerRow(title, subtitle, item) {
   if (!item) {
     return `
@@ -222,6 +292,7 @@ function render() {
   const scannedPorts = discovery?.scannedPorts || [];
   const sysProxy = discovery?.systemProxy || {};
   const diag = state.diag;
+  const upd = state.updateStatus || state.snapshot?.updateStatus || { currentVersion: '1.1.0', hasUpdate: false };
 
   const statusTone = hostStatus?.needsRelaunch
     ? 'warn'
@@ -244,12 +315,42 @@ function render() {
       <div class="card hero-card tone-${statusTone}">
         <div class="hero-top">
           <div>
-            <div class="eyebrow">Antigravity Proxy · macOS 免 TUN</div>
+            <div class="eyebrow-row">
+              <span class="eyebrow">Antigravity Proxy · macOS 免 TUN</span>
+              <span class="ver-pill">v${esc(upd.currentVersion || '1.1.0')}</span>
+            </div>
             <div class="hero-title">${esc(heroTitle)}</div>
             <div class="hero-sub">来源：${esc(sourceLabel(eff.source))}</div>
           </div>
-          <button class="btn ghost sm" id="btn-refresh" title="刷新实时状态">刷新</button>
+          <div class="btn-row">
+            <button class="btn ghost sm" id="btn-check-update" title="经代理通道检查 GitHub 最新 Release" ${state.updateChecking || state.updateInstalling ? 'disabled' : ''}>
+              ${state.updateChecking ? '检查中…' : upd.hasUpdate ? `⬆️ 有更新 v${esc(upd.latestVersion)}` : '检查更新'}
+            </button>
+            <button class="btn ghost sm" id="btn-refresh" title="刷新实时状态">刷新</button>
+          </div>
         </div>
+
+        ${
+          upd.hasUpdate
+            ? `
+          <div class="update-banner">
+            <div class="update-meta">
+              <div class="update-title">发现新版本 <code>v${esc(upd.latestVersion)}</code>（当前 <code>v${esc(upd.currentVersion)}</code>）</div>
+              ${
+                upd.releaseNotes
+                  ? `<div class="update-notes">${esc(upd.releaseNotes.split(/\r?\n/).slice(0, 3).join(' · '))}</div>`
+                  : `<div class="update-notes">支持一键自动备份覆盖与插件热重载，不影响本机代理配置。</div>`
+              }
+            </div>
+            <div class="btn-row">
+              <button class="btn ghost sm" id="btn-open-release">更新说明</button>
+              <button class="btn primary sm" id="btn-perform-update" ${state.updateInstalling ? 'disabled' : ''}>
+                ${state.updateInstalling ? '正在升级…' : '立即一键更新'}
+              </button>
+            </div>
+          </div>`
+            : ''
+        }
 
         <div class="pills-grid">
           <div class="status-pill">
@@ -500,6 +601,12 @@ function render() {
 
 function bindEvents() {
   document.getElementById('btn-refresh')?.addEventListener('click', () => refreshStatus({ silent: false }));
+  document.getElementById('btn-check-update')?.addEventListener('click', () => checkUpdate({ force: true, silent: false }));
+  document.getElementById('btn-perform-update')?.addEventListener('click', () => performUpdate());
+  document.getElementById('btn-open-release')?.addEventListener('click', () => {
+    const url = state.updateStatus?.releaseUrl || 'https://github.com/TheMGVA/antigravity-proxy-macos/releases/latest';
+    void openExternalUrl(url);
+  });
   document.getElementById('btn-relaunch')?.addEventListener('click', () => relaunchHost());
   document.getElementById('btn-repair')?.addEventListener('click', () => repairLauncher());
   document.getElementById('btn-repair-inline')?.addEventListener('click', () => repairLauncher());
@@ -594,11 +701,13 @@ app.ontoolinput = () => {
 app.ontoolresult = (result) => {
   if (result?.structuredContent && result.structuredContent.config) {
     state.snapshot = result.structuredContent;
+    if (state.snapshot.updateStatus) state.updateStatus = state.snapshot.updateStatus;
     syncDraftFromConfig(state.snapshot.config);
     render();
     if (!state.diag && !state.diagLoading) {
       void runDiagnostics(false);
     }
+    void checkUpdate({ force: false, silent: true });
   }
 };
 
@@ -617,6 +726,7 @@ async function boot() {
     if (!state.diag && !state.diagLoading) {
       void runDiagnostics(false);
     }
+    void checkUpdate({ force: false, silent: true });
   } catch (err) {
     const root = document.getElementById('app');
     if (root) {

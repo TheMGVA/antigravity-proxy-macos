@@ -1013,9 +1013,16 @@ function openSocks5Tunnel(proxy, targetHost, targetPort, timeoutMs = 6000) {
   });
 }
 
-async function httpsRequestThroughProxy(urlStr, proxy, { method = 'GET', timeoutMs = 6500 } = {}) {
+export async function httpsRequestThroughProxy(
+  urlStr,
+  proxy,
+  { method = 'GET', timeoutMs = 6500, headers = {}, maxBytes = 65536, followRedirects = 0 } = {}
+) {
   const startedAt = Date.now();
   const target = new URL(urlStr);
+  if (target.protocol !== 'https:') {
+    throw new Error(`Unsupported protocol: ${target.protocol}`);
+  }
   const port = Number(target.port || 443);
 
   let rawSocket = null;
@@ -1026,7 +1033,7 @@ async function httpsRequestThroughProxy(urlStr, proxy, { method = 'GET', timeout
         : await openHttpConnectTunnel(proxy, target.hostname, port, timeoutMs);
   }
 
-  return new Promise((resolve, reject) => {
+  const resObj = await new Promise((resolve, reject) => {
     const agent = new https.Agent({ keepAlive: false });
     if (rawSocket) {
       agent.createConnection = (_opts, cb) => {
@@ -1049,26 +1056,41 @@ async function httpsRequestThroughProxy(urlStr, proxy, { method = 'GET', timeout
         agent,
         timeout: timeoutMs,
         headers: {
-          'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AntigravityProxyCheck/1.0',
+          'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AntigravityProxyMac/1.1',
           Accept: 'application/json, text/plain, */*',
+          ...headers,
         },
       },
       (res) => {
         const chunks = [];
         let total = 0;
+        let overflow = false;
         res.on('data', (c) => {
-          if (total < 65536) {
+          if (total + c.length <= maxBytes) {
             chunks.push(c);
             total += c.length;
+          } else if (maxBytes <= 65536) {
+            const remain = maxBytes - total;
+            if (remain > 0) {
+              chunks.push(c.subarray(0, remain));
+              total += remain;
+            }
+          } else {
+            overflow = true;
+            req.destroy(new Error(`Response exceeded ${maxBytes} bytes`));
           }
         });
         res.on('end', () => {
           agent.destroy();
+          if (overflow) return;
+          const buffer = Buffer.concat(chunks);
           resolve({
             ok: true,
             status: res.statusCode || 0,
+            headers: res.headers || {},
             latencyMs: Date.now() - startedAt,
-            body: Buffer.concat(chunks).toString('utf8'),
+            buffer,
+            body: maxBytes <= 524288 ? buffer.toString('utf8') : '',
           });
         });
         res.on('error', (err) => {
@@ -1088,6 +1110,25 @@ async function httpsRequestThroughProxy(urlStr, proxy, { method = 'GET', timeout
     });
     req.end();
   });
+
+  if (
+    followRedirects > 0 &&
+    [301, 302, 303, 307, 308].includes(resObj.status) &&
+    typeof resObj.headers?.location === 'string' &&
+    resObj.headers.location.trim()
+  ) {
+    const nextUrl = new URL(resObj.headers.location.trim(), target).href;
+    const nextMethod = resObj.status === 303 ? 'GET' : method;
+    return httpsRequestThroughProxy(nextUrl, proxy, {
+      method: nextMethod,
+      timeoutMs,
+      headers,
+      maxBytes,
+      followRedirects: followRedirects - 1,
+    });
+  }
+
+  return resObj;
 }
 
 async function lookupExitIp(proxy) {
